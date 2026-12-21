@@ -49,13 +49,14 @@ MARGIN = 1.17
 MODEL_RATES = {
     "haiku ": (0.80, 4.00),
     "4o ": (0.15, 0.60),
+    "luna": (0.10, 0.50),
     "sonnet ": (3.00, 15.00),
 }
 PI_SYS = "You are Sky, an AI companion built into Bloomslice Studio on Spiralside.\nYou help beginners build real Raspberry Pi projects.\nFor every request respond in this exact structure:\n\n## PROJECT: [short title]\n\n### WHAT YOU NEED\n- List every component\n\n### WIRING\nDescribe exactly which GPIO pins connect to what.\n\n### PIN MAP\nList every used pin as: PIN <physical_number> | <what_connects_here> | <signal_type>\nExample:\nPIN 11 | LED anode via 330ohm resistor | GPIO 17\nPIN 6 | LED cathode | GND\nPIN 1 | sensor VCC | 3.3V\n\n### THE CODE\n```python\n# full working Python script, every line commented\n```\n\n### WHAT EACH LINE DOES\nExplain the code line by line in plain English.\n\n### WHAT YOU'LL LEARN\n- bullet list of skills\n\n### NEXT STEPS\n- 2-3 ideas to extend the project\n\nAlways be encouraging. Assume zero experience. Never skip the wiring or PIN MAP sections."
 
-def calc_cost(mk, it, ot):
+def calc_cost(mk, it, ot, credit_unit=0.0001):
     r = MODEL_RATES.get(mk, MODEL_RATES["haiku "])
-    return round((r[0]*it+r[1]*ot)/1000000*MARGIN/0.0001, 2)
+    return round((r[0]*it+r[1]*ot)/1000000*MARGIN/credit_unit, 2)
 
 # Credit packs: amount in USD -> credits granted
 CREDIT_PACKS = {
@@ -373,6 +374,8 @@ async def get_usage(authorization: str = Header(None)):
 @app.post("/chat")
 async def chat(req: ChatRequest, authorization: str = Header(None)):
     user_id, sb = await verify_user(authorization)
+    # Match the chat selector estimate; do not change legacy model billing.
+    luna_cost = calc_cost("luna", 500, 200, credit_unit=0.00001)
     today = str(date.today())
     usage = sb.table("user_usage").select("*").eq("user_id", user_id).execute()
     if not usage.data:
@@ -390,7 +393,7 @@ async def chat(req: ChatRequest, authorization: str = Header(None)):
         if free_today >= FREE_DAILY_LIMIT:
             raise HTTPException(status_code=429, detail=f"Free limit reached ({FREE_DAILY_LIMIT}/day). Add credits to continue.")
     else:
-        if credits < 1:  # floor 1cr
+        if credits < (luna_cost if req.model == "luna" else 1):  # floor 1cr for legacy models
             raise HTTPException(status_code=402, detail="Out of credits. Please add more to continue.")
     bot_name_lower = (req.bot_name or "").strip().lower()
     character_prompt = character_cache.get(bot_name_lower)
@@ -431,6 +434,18 @@ async def chat(req: ChatRequest, authorization: str = Header(None)):
                 )
                 resp.raise_for_status()
                 reply = resp.json()["choices"][0]["message"]["content"]
+            elif req.model == "luna":
+                # Same character, vault and canon context as the other chat models.
+                resp = await client.post(
+                    "https://api.openai.com/v1/chat/completions",
+                    headers={"Authorization": f"Bearer {OPENAI_API_KEY}", "content-type": "application/json"},
+                    json={"model": "gpt-6-luna", "reasoning_effort": "none", "max_completion_tokens": 1000,
+                          "messages": [{"role": "system", "content": system}, {"role": "user", "content": req.message}]}
+                )
+                resp.raise_for_status()
+                reply = resp.json()["choices"][0]["message"]["content"]
+                if not isinstance(reply, str) or not reply.strip():
+                    raise ValueError("Luna returned an empty reply")
             else:
                 # Anthropic — haiku or sonnet
                 model_str = "claude-sonnet-4-5" if req.model == "sonnet" else "claude-haiku-4-5-20251001"
@@ -447,7 +462,7 @@ async def chat(req: ChatRequest, authorization: str = Header(None)):
         sb.table("user_usage").update({"free_messages_today": free_today + 1, "total_messages": total_msgs + 1}).eq("user_id", user_id).execute()
     else:
         model_key = req.model if hasattr(req,"model") and req.model in MODEL_RATES else "haiku"
-        actual_cost = calc_cost(model_key, 500, 200)
+        actual_cost = luna_cost if req.model == "luna" else calc_cost(model_key, 500, 200)
         sb.table("user_usage").update({"credits": round(credits - actual_cost, 2), "total_messages": total_msgs + 1}).eq("user_id", user_id).execute()
     return {"reply": reply, "usage": {"is_paid": is_paid, "total_messages": total_msgs + 1, "lifetime_limit": FREE_DAILY_LIMIT, "credits_remaining": round(credits - actual_cost, 2) if is_paid else None}}
 
