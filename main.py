@@ -1384,7 +1384,7 @@ LYRICS_FOLDERS = {
 }
 
 
-# ACT IV — feature-gated and host allowlisted. Human-only until the shared ledger is safe.
+# ACT IV — feature-gated human chat and separate capped crew beta; no legacy credit changes.
 if os.getenv("ROUNDTABLE_ENABLED", "0") == "1":
     from roundtable import install_roundtable
-    install_roundtable(app, verify_user, check_rate_limit, _is_clean)
+    install_roundtable(app, verify_user, check_rate_limit, _is_clean, character_cache, OPENAI_API_KEY)
