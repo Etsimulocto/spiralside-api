@@ -1375,3 +1375,9 @@ LYRICS_FOLDERS = {
     "monday": "lyrics/monday",
     "grit":   "lyrics/grit",
 }
+
+
+# Act IV: Round Table private pilot (off until staging migration and host allowlist are configured)
+if os.getenv('ROUNDTABLE_ENABLED', '') == '1':
+    from roundtable import install_roundtable
+    install_roundtable(app, verify_user, check_rate_limit, character_cache, _is_clean, OPENAI_API_KEY)
