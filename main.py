@@ -266,6 +266,13 @@ _FILTER_SKIP = {"/create-order","/capture-order","/tts","/reload-characters",
 @app.middleware("http")
 async def pg13_filter(request, call_next):
     import json as _json
+    if request.url.path.startswith("/roundtable/"):
+        # The private-room endpoints validate their own visible text. Do not apply
+        # a word filter to opaque invitation tokens or login email addresses.
+        response = await call_next(request)
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        return response
     if request.method == "POST" and request.url.path not in _FILTER_SKIP:
         try:
             body_bytes = await request.body()
@@ -1375,3 +1382,9 @@ LYRICS_FOLDERS = {
     "monday": "lyrics/monday",
     "grit":   "lyrics/grit",
 }
+
+
+# ACT IV — feature-gated and host allowlisted. Human-only until the shared ledger is safe.
+if os.getenv("ROUNDTABLE_ENABLED", "0") == "1":
+    from roundtable import install_roundtable
+    install_roundtable(app, verify_user, check_rate_limit, character_cache, _is_clean, OPENAI_API_KEY, allow_ai=False)
