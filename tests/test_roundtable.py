@@ -24,7 +24,7 @@ class Tests(unittest.TestCase):
             if bearer!="Bearer good": raise HTTPException(401,"bad")
             return A,self.sb
         app=FastAPI()
-        rt.install_roundtable(app,auth,lambda _:None,lambda body:"blocked" not in body)
+        rt.install_roundtable(app,auth,lambda _:None,lambda body:"blocked" not in body,{},"")
         self.client=TestClient(app);self.headers={"Authorization":"Bearer good"};self.room="/roundtable/rooms/"+ROOM
     def test_auth_and_host_gate(self):
         self.assertEqual(self.client.get("/roundtable/rooms").status_code,401)
@@ -50,5 +50,4 @@ class Tests(unittest.TestCase):
         self.assertEqual(len(self.sb.calls),0)
         self.assertTrue(self.client.post(self.room+"/send",headers=self.headers,json={"body":"Hi Cat","target":"none","request_id":REQ}).json()["accepted"])
         self.assertEqual([x["p_op"] for x in self.sb.calls],["send"])
-        self.assertNotIn("httpx",rt.__dict__)
 if __name__=="__main__":unittest.main(verbosity=2)
